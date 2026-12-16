@@ -1,0 +1,7 @@
+Artwork downloaded from https://balatrowiki.org/ for this non-commercial fan project.
+Includes card, Joker, Boss, Tarot, Planet, Spectral, Voucher, pack, deck, key art and tag icons (public/art/tags/).
+The paint-swirl table backgrounds (public/art/ui/bg-1.png to bg-8.png) and the red/blue title swirl (public/art/ui/bg-title.png) are original procedural artwork generated for this fan project by scripts/make-backgrounds.mjs, in the spirit of the original game's background shader.
+The interface uses the m6x11 pixel font by Daniel Linssen: https://managore.itch.io/m6x11 (free to use with attribution).
+The Chinese and Japanese UI text uses small Noto Sans SC and Noto Sans JP subsets by Google, under the SIL Open Font License 1.1.
+Balatro was created by LocalThunk and is published by Playstack. All game art belongs to its rightful owners.
+Wiki text and files are under CC BY-NC-SA 3.0 unless noted otherwise.
