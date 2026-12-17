@@ -2,12 +2,14 @@
 import { DEFAULT_MUSIC_VOLUME, normalizeMusicVolume } from './settings.js'
 export { DEFAULT_MUSIC_VOLUME }
 
+const BASE = import.meta.env.BASE_URL
+
 const MUSIC_TRACKS = {
-  main: { src: '/audio/main-theme.mp3' },
-  shop: { src: '/audio/shop-theme.mp3' },
-  arcana: { src: '/audio/arcana-theme.mp3' },
-  celestial: { src: '/audio/celestial-theme.mp3' },
-  boss: { src: '/audio/boss-theme.mp3' },
+  main: { src: `${BASE}audio/main-theme.mp3` },
+  shop: { src: `${BASE}audio/shop-theme.mp3` },
+  arcana: { src: `${BASE}audio/arcana-theme.mp3` },
+  celestial: { src: `${BASE}audio/celestial-theme.mp3` },
+  boss: { src: `${BASE}audio/boss-theme.mp3` },
 }
 
 const SFX_LEVEL = 0.18

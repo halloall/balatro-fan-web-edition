@@ -68,6 +68,8 @@ scripts/make-backgrounds.mjs   generates the eight table swirls and the title sw
 scripts/process-music.mjs     splits and encodes the music loops (requires ffmpeg)
 scripts/browser-bot.js     dev-only Playwright bot used to play full runs in the browser
 resources/            source music, reference media and track notes (not built)
+vite.config.js        Vite build config (base path from PAGES_BASE_PATH)
+.github/workflows/deploy-pages.yml   GitHub Pages deploy workflow
 worker/index.js       Freebuff Sites asset worker
 deploy.json           Freebuff Sites deploy manifest
 ```
@@ -95,6 +97,12 @@ The engine check covers hand evaluation (including secret hands, Four Fingers, S
 - **Noto Sans SC** and **Noto Sans JP** UI subsets by Google, used under the SIL Open Font License 1.1. Only the characters used by the Chinese and Japanese interface are included.
 - **Music:** the Balatro soundtrack by LocalThunk, split into loops for this non-commercial fan project. All rights belong to LocalThunk and Playstack. Sound effects are original and generated in code.
 - The paint-swirl table backgrounds and the red/blue title swirl are original procedural artwork generated for this project with `scripts/make-backgrounds.mjs`, styled after the original game's background shader. Interface layout and styling follow the original Balatro screens so players feel at home; the code, engine and sound effects are original and written for fun and learning.
+
+## Deploy on GitHub Pages
+
+The workflow in `.github/workflows/deploy-pages.yml` builds the game and deploys `dist/` to GitHub Pages on every push to `main`. You can also start it from **Actions → Deploy to GitHub Pages → Run workflow**. In **Settings → Pages**, the **Source** must be **GitHub Actions**.
+
+The site is published at <https://halloall.github.io/balatro-fan-web-edition/>. The workflow reads the Pages base path and passes it to Vite through `PAGES_BASE_PATH`, so artwork, fonts, and music load from the repository sub-path. Local and Freebuff builds use the root path.
 
 ## Deploy on Freebuff Sites
 
