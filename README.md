@@ -100,7 +100,7 @@ The engine check covers hand evaluation (including secret hands, Four Fingers, S
 
 ## Deploy on GitHub Pages
 
-The workflow in `.github/workflows/deploy-pages.yml` builds the game and deploys `dist/` to GitHub Pages on every push to `main`. You can also start it from **Actions → Deploy to GitHub Pages → Run workflow**. In **Settings → Pages**, the **Source** must be **GitHub Actions**.
+The workflow in `.github/workflows/deploy-pages.yml` runs the engine checks, builds the game, and deploys `dist/` to GitHub Pages on every push to `main`. You can also start it from **Actions → Deploy to GitHub Pages → Run workflow**. In **Settings → Pages**, the **Source** must be **GitHub Actions**.
 
 The site is published at <https://halloall.github.io/balatro-fan-web-edition/>. The workflow reads the Pages base path and passes it to Vite through `PAGES_BASE_PATH`, so artwork, fonts, and music load from the repository sub-path. Local and Freebuff builds use the root path.
 
