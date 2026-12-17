@@ -1,23 +1,19 @@
 // Modal screens: cash-out, victory, game over, menu, info, deck, help, credits, settings.
-import {
-  JOKERS, JOKER_RARITY, EDITIONS, HANDS, HAND_BY_ID, TAROTS, PLANETS, SPECTRALS,
-  VOUCHERS, TAGS, DECKS, ENHANCEMENTS, SEALS,
-} from '../data.js'
+import { JOKERS, JOKER_RARITY, EDITIONS, HANDS, HAND_BY_ID, DECKS } from '../data.js'
 import { ART, consumableArt } from '../art.js'
 import {
-  getConsumableDef, canUseConsumable, jokerSellValue, jokerStateText, getHandBase,
-  consumableSlots, jokerSlots, getHandSize, hasVoucher, consumableSellValue,
+  getConsumableDef, canUseConsumable, jokerSellValue, jokerStateText,
+  consumableSlots, jokerSlots, getHandSize, consumableSellValue,
 } from '../game/index.js'
 import {
-  esc, fmt, money, fmtX, artWrap, cardEl, modalShell, tagChip, sectionTitle, statRow,
+  esc, fmt, money, artWrap, cardEl, modalShell, statRow,
   deckSummary, deckArt, allHandRows, jokerList, consumableList, tagList, voucherList,
-  emptySlot, handLevelBadge,
 } from './common.js'
 import { t, LANGS } from '../i18n.js'
-import { dataName, dataDesc, dataShort } from '../i18n-data.js'
+import { dataName, dataDesc } from '../i18n-data.js'
 import { collectionTotals, exportProfile } from '../profile.js'
 
-function cashoutBody(run) {
+export function cashoutBody(run) {
   const c = run.cashout
   if (!c) return ''
   const blindName = c.blindType === 'boss' ? dataName('bosses', c.bossId, c.blindName) : c.blindType === 'small' ? t('blind.small') : t('blind.big')
@@ -166,7 +162,7 @@ function creditsBody() {
     <div class="credit-hero"><span class="panel-kicker">${esc(t('credits.kicker'))}</span><h2>BALATRO</h2><p>${esc(t('credits.tagline'))}</p></div>
     <div class="credit-grid">
       <section><h3>${esc(t('credits.creatorTitle'))}</h3><p>${esc(t('credits.creator1'))}</p><p>${esc(t('credits.creator2'))}</p><p><a href="https://www.playbalatro.com/" target="_blank" rel="noopener noreferrer">playbalatro.com</a></p></section>
-      <section><h3>${esc(t('credits.artTitle'))}</h3><p>${esc(t('credits.art1'))}</p><p>${esc(t('credits.art2'))}</p><p>${esc(t('credits.art3'))}</p><p>${esc(t('credits.art4'))}</p></section>
+      <section><h3>${esc(t('credits.artTitle'))}</h3><p>${esc(t('credits.art1'))}</p><p>${esc(t('credits.art2'))}</p><p>${esc(t('credits.art3'))}</p><p>${esc(t('credits.art4'))}</p><p>${esc(t('credits.music1'))}</p></section>
       <section><h3>${esc(t('credits.projectTitle'))}</h3><p>${esc(t('credits.project1'))}</p><p>${esc(t('credits.project2'))}</p></section>
     </div>
     <p class="credit-small">${esc(t('credits.small'))}</p>
@@ -177,9 +173,12 @@ function settingsBody(state) {
   const zoomPct = Math.round((state.ui?.zoom || 1) * 100)
   const fitLabel = state.ui?.stacked ? t('set.fit.stacked') : t('set.fit.auto', { n: zoomPct })
   const fitDesc = state.ui?.stacked ? t('set.fit.descStacked') : t('set.fit.desc')
+  const rawVolume = Number(state.settings?.musicVolume)
+  const volumePct = Math.round((Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0.4) * 100)
   return `<div class="settings">
     <div class="setting-row"><div><b>${esc(t('set.fit.title'))}</b><small>${esc(fitDesc)}</small></div><span class="pill">${esc(fitLabel)}</span></div>
     <div class="setting-row"><div><b>${esc(t('set.sound.title'))}</b><small>${esc(t('set.sound.desc'))}</small></div><button type="button" class="toggle ${state.settings.sound ? 'is-on' : ''}" data-action="toggle-sound">${esc(state.settings.sound ? t('set.sound.on') : t('set.sound.off'))}</button></div>
+    <div class="setting-row"><div><b>${esc(t('set.music.title'))}</b><small>${esc(t('set.music.desc'))}</small></div><div class="music-volume"><input type="range" min="0" max="100" step="5" value="${volumePct}" data-input="music-volume" aria-label="${esc(t('set.music.title'))}" /><span class="pill" id="music-volume-value">${volumePct}%</span></div></div>
     <div class="setting-row"><div><b>${esc(t('set.anim.title'))}</b><small>${esc(t('set.anim.desc'))}</small></div><div class="speed-buttons">${[1, 2, 4].map((s) => `<button type="button" class="btn btn--small ${state.settings.speed === s ? 'is-active' : ''}" data-action="set-speed" data-speed="${s}">${s}×</button>`).join('')}</div></div>
     <div class="setting-row"><div><b>${esc(t('set.save.title'))}</b><small>${esc(t('set.save.desc'))}</small></div><span class="pill">${esc(t('set.save.local'))}</span></div>
     <p class="muted">${esc(t('set.save.note'))}</p>
@@ -326,8 +325,6 @@ export function renderModal(state) {
   if (!modal) return ''
   const run = state.run
   switch (modal.type) {
-    case 'cashout':
-      return `<div class="modal-backdrop modal-backdrop--cashout"><section class="modal modal--cashout" role="dialog" aria-modal="true" aria-label="${esc(t('cashout.aria'))}">${cashoutBody(run)}</section></div>`
     case 'victory':
       return modalShell(t('modal.victory'), victoryBody(run), { blocking: true, wide: true, className: 'modal--victory' })
     case 'gameover':

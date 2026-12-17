@@ -26,11 +26,6 @@ export function getConsumableDef(item) {
   return null
 }
 
-export function consumableTarget(item) {
-  const def = getConsumableDef(item)
-  return def?.target || { min: 0, max: 0 }
-}
-
 function selectedTargets(run) {
   return run.hand.map((id) => run.cards[id]).filter((c) => c && run.selected.includes(c.id))
 }

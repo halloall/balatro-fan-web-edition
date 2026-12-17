@@ -1,14 +1,15 @@
 // Main screens: title, deck select, pack overlay, score stage, game router.
 import {
-  JOKERS, PACK_TYPES, PACK_SIZE_INFO, DECKS, TAROTS, PLANETS, SPECTRALS,
+  JOKERS, EDITIONS, PACK_TYPES, PACK_SIZE_INFO, DECKS, TAROTS, PLANETS, SPECTRALS,
 } from '../data.js'
 import { ART } from '../art.js'
 import { cardDebuffed } from '../game/index.js'
-import { esc, fmt, money, artWrap, cardEl } from './common.js'
+import { esc, fmt, money, artWrap, cardEl, cardTipData, tipPill, jokerPreviewState } from './common.js'
 import { t, langInfo } from '../i18n.js'
 import { dataName, dataDesc, dataBonus } from '../i18n-data.js'
-import { renderBlindSelect, renderPlaying, renderShop } from './table.js'
-export { renderBlindSelect, renderPlaying, renderShop }
+import { renderBlindSelect, renderPlaying, renderShop, tableShell } from './table.js'
+import { cashoutBody } from './modals.js'
+export { renderPlaying }
 
 export function renderTitle(state) {
   const save = state.saveInfo
@@ -84,59 +85,98 @@ export function renderDeckSelect(state) {
   </main>`
 }
 
-function packOption(run, opt, index) {
-  if (opt.taken) return `<article class="pack-option is-taken"><div class="pack-option-taken">${esc(t('pack.taken'))}</div></article>`
+function packOption(run, opt, index, total) {
+  const rot = total > 1 ? ((index / (total - 1)) - 0.5) * 7 : 0
+  const lift = total > 1 ? Math.pow(Math.abs(index - (total - 1) / 2) / ((total - 1) / 2), 2) * 10 : 0
+  const style = `--rot:${rot.toFixed(2)}deg;--lift:${lift.toFixed(1)}px`
+  if (opt.taken) return `<article class="pack-option is-taken" style="${style}"><div class="pack-option-taken">${esc(t('pack.taken'))}</div></article>`
+  let art = ''
+  let name = ''
+  let desc = ''
+  let tipLines = []
+  let tipPills = []
+  let tipState = ''
+  let targetHint = ''
+  let useAction = false
   if (opt.kind === 'standard') {
     const c = opt.card
-    return `<article class="pack-option">
-      <div class="pack-option-art">${cardEl({ ...c, id: `pack-${index}` }, { small: true, clickable: false, deckId: run.deckId })}</div>
-      <div class="pack-option-body"><span class="pill">${esc(t('pack.playingCard'))}</span><h4>${esc(c.enhancement ? t('pack.enhCard', { enh: dataName('enh', c.enhancement, c.enhancement) }) : t('pack.playingCardTitle'))}</h4><p>${esc(t('pack.addCard'))}</p><button type="button" class="btn btn--buy" data-action="pack-take" data-index="${index}">${esc(t('pack.take'))}</button></div>
-    </article>`
-  }
-  if (opt.kind === 'joker') {
+    art = cardEl({ ...c, id: `pack-${index}` }, { small: true, clickable: false, deckId: run.deckId, noTip: true })
+    const info = cardTipData(c)
+    name = info.displayName
+    tipLines = info.chipLines
+    tipPills = info.extra.map((x) => tipPill(x.label, x.kind))
+    targetHint = `<small class="target-hint">${esc(t('pack.addCard'))}</small>`
+  } else if (opt.kind === 'joker') {
     const def = JOKERS[opt.id]
-    const name = dataName('jokers', opt.id, def.name)
-    return `<article class="pack-option">
-      <div class="pack-option-art">${artWrap(ART.joker(opt.id), name, def.icon || '🃏', 'joker-art')}</div>
-      <div class="pack-option-body"><span class="pill">${esc(t('pack.joker'))}</span><h4>${esc(name)}</h4><p>${esc(dataDesc('jokers', opt.id, def.desc))}</p><button type="button" class="btn btn--buy" data-action="pack-take" data-index="${index}">${esc(t('pack.take'))}</button></div>
-    </article>`
+    name = dataName('jokers', opt.id, def.name)
+    art = artWrap(ART.joker(opt.id), name, def.icon || '🃏', 'joker-art')
+    desc = dataDesc('jokers', opt.id, def.desc)
+    tipPills = [tipPill(t('rarity.' + def.rarity), def.rarity)]
+    const edition = opt.edition && opt.edition !== 'base' ? EDITIONS[opt.edition] : null
+    if (edition) tipPills.push(tipPill(dataName('editions', opt.edition, edition.name), 'edition'))
+    tipState = jokerPreviewState(run, opt.id, opt.edition || 'base')
+  } else {
+    useAction = true
+    const def = opt.consumableKind === 'tarot' ? TAROTS[opt.id] : opt.consumableKind === 'planet' ? PLANETS[opt.id] : SPECTRALS[opt.id]
+    const kindKey = opt.consumableKind === 'tarot' ? 'tarots' : opt.consumableKind === 'planet' ? 'planets' : 'spectrals'
+    name = dataName(kindKey, opt.id, def?.name || opt.id)
+    const target = def?.target || { min: 0, max: 0 }
+    art = artWrap(opt.consumableKind === 'tarot' ? ART.tarot(opt.id) : opt.consumableKind === 'planet' ? ART.planet(opt.id) : ART.spectral(opt.id), name, def?.icon || '✦', 'consumable-art')
+    desc = dataDesc(kindKey, opt.id, def?.desc || '') || t('pack.useNow')
+    tipPills = [tipPill(t('type.' + (opt.consumableKind || 'tarot')), opt.consumableKind || 'tarot')]
+    if (target.min) targetHint = `<small class="target-hint">${esc(t('pack.selectCards', { range: target.min === target.max ? target.min : `${target.min}–${target.max}` }))}</small>`
   }
-  const def = opt.consumableKind === 'tarot' ? TAROTS[opt.id] : opt.consumableKind === 'planet' ? PLANETS[opt.id] : SPECTRALS[opt.id]
-  const kindKey = opt.consumableKind === 'tarot' ? 'tarots' : opt.consumableKind === 'planet' ? 'planets' : 'spectrals'
-  const name = dataName(kindKey, opt.id, def?.name || opt.id)
-  const target = def?.target || { min: 0, max: 0 }
-  const art = opt.consumableKind === 'tarot' ? ART.tarot(opt.id) : opt.consumableKind === 'planet' ? ART.planet(opt.id) : ART.spectral(opt.id)
-  return `<article class="pack-option">
-    <div class="pack-option-art">${artWrap(art, name, def?.icon || '✦', 'consumable-art')}</div>
-    <div class="pack-option-body"><span class="pill">${esc(t('type.' + (opt.consumableKind || 'tarot')))}</span><h4>${esc(name)}</h4><p>${esc(dataDesc(kindKey, opt.id, def?.desc || '') || t('pack.useNow'))}</p>${target.min ? `<small class="target-hint">${esc(t('pack.selectCards', { range: target.min === target.max ? target.min : `${target.min}–${target.max}` }))}</small>` : ''}<button type="button" class="btn btn--buy" data-action="pack-take" data-index="${index}">${esc(t('pack.use'))}</button></div>
+  const pillLabel = useAction ? t('pack.use') : t('pack.choose')
+  return `<article class="pack-option ${useAction ? 'pack-option--use' : 'pack-option--choose'}" style="${style}" data-action="pack-take" data-index="${index}">
+    <div class="pack-option-art">${art}</div>
+    <button type="button" class="pack-take-btn" data-action="pack-take" data-index="${index}" aria-label="${esc(pillLabel + ': ' + name)}">${esc(pillLabel)}</button>
+    <div class="pack-tip" role="tooltip">
+      <div class="pack-tip-head"><b>${esc(name)}</b></div>
+      <div class="pack-tip-body">
+        ${desc ? `<p>${esc(desc)}</p>` : ''}
+        ${tipLines.map((line) => `<p class="pack-tip-line">${esc(line)}</p>`).join('')}
+        ${tipState ? `<small class="pack-tip-state">${esc(tipState)}</small>` : ''}
+        ${targetHint}
+        ${tipPills.length ? `<div class="pack-tip-pills">${tipPills.join('')}</div>` : ''}
+      </div>
+      <span class="pack-tip-arrow" aria-hidden="true"></span>
+    </div>
   </article>`
 }
 
-export function renderPackOverlay(run, state) {
+function renderPackOverlay(run, state) {
   const pack = run.pack
   if (!pack) return ''
   const type = PACK_TYPES[pack.type]
   const size = PACK_SIZE_INFO[pack.size]
   const dealsHand = !!pack.prev
-  return `<div class="pack-overlay">
+  const packName = t('pack.fullName', { size: dataName('sizes', pack.size, size.name), type: dataName('packs', pack.type, type.name) })
+  const closeLabel = pack.picksLeft > 0 ? t('pack.skip') : t('pack.continue')
+  return `<div class="pack-overlay pack-overlay--${esc(pack.type)}" role="region" aria-label="${esc(packName)}">
     <div class="pack-window">
-      <header class="pack-head">
-        <div class="pack-head-art">${artWrap(ART.pack(pack.type, pack.size), t('pack.fullName', { size: dataName('sizes', pack.size, size.name), type: dataName('packs', pack.type, type.name) }), type.icon || '📦', 'pack-art')}</div>
-        <div><span class="panel-kicker">${esc(t('pack.kicker', { size: dataName('sizes', pack.size, size.name).toUpperCase() }))}</span><h1>${esc(dataName('packs', pack.type, type.name))}</h1><p>${esc(dataDesc('packs', pack.type, type.blurb))}</p></div>
-        <div class="pack-picks-left"><b>${pack.picksLeft}</b><span>${esc(t('pack.picksLeft'))}</span></div>
-        <button type="button" class="btn btn--ghost btn--small" data-action="pack-close">${esc(t('pack.skip'))}</button>
-      </header>
-      <div class="pack-options">${pack.options.map((o, i) => packOption(run, o, i)).join('')}</div>
       ${dealsHand ? `<div class="pack-hand">
-        <div class="pack-hand-head"><span class="panel-kicker">${esc(t('pack.yourHand'))}</span><span>${esc(t('pack.handHint'))}</span></div>
+        <div class="pack-hand-head"><span>${esc(t('pack.yourHand'))}</span><span>${esc(t('pack.handHint'))}</span></div>
         <div class="hand hand--pack">${run.hand.map((id) => {
           const c = run.cards[id]
           return c ? cardEl(c, { selected: run.selected.includes(id), faceDown: c.faceDown, debuffed: cardDebuffed(run, c), deckId: run.deckId, clickable: true }) : ''
         }).join('')}</div>
       </div>` : ''}
-      <footer class="pack-foot"><span>${esc(pack.picksLeft > 0 ? t('pack.footTake') : t('pack.footDone'))}</span><button type="button" class="btn btn--play" data-action="pack-close">${esc(pack.picksLeft > 0 ? t('pack.close') : t('pack.continue'))}</button></footer>
+      <div class="pack-options">${pack.options.map((o, i) => packOption(run, o, i, pack.options.length)).join('')}</div>
+      <div class="pack-dock">
+        <div class="pack-label"><b>${esc(packName)}</b><span>${esc(t('shop.choose', { picks: pack.picksLeft, count: pack.options.length }))}</span></div>
+        <button type="button" class="btn btn--ghost pack-skip" data-action="pack-close">${esc(closeLabel)}</button>
+      </div>
     </div>
   </div>`
+}
+
+function renderPackTable(run, state) {
+  const mode = run.pack?.returnTo === 'shop' ? 'shop' : 'blind'
+  return tableShell(run, state, mode, renderPackOverlay(run, state))
+}
+
+function renderCashout(run, state) {
+  return tableShell(run, state, 'cashout', `<section class="cashout-panel" role="region" aria-label="${esc(t('cashout.aria'))}">${cashoutBody(run)}</section>`)
 }
 
 export function renderScoreOverlay(state) {
@@ -148,22 +188,22 @@ export function renderScoreOverlay(state) {
   const log = (s.log || []).slice(-7)
   return `<div class="score-overlay">
     <div class="score-stage">
-      <div class="score-stage-head">
+      <div class="score-stage-head sr-only">
         ${result.valid ? '' : `<span class="panel-kicker">${esc(t('score.blocked'))}</span>`}
         <h1>${esc(result.displayName || t('hud.handFallback'))}${result.level ? ` <small>${esc(t('common.lvlShort', { n: result.level }))}</small>` : ''}</h1>
         ${result.valid ? '' : `<p class="score-restriction">${esc(result.restriction || t('score.cannotScore'))}</p>`}
       </div>
-      <div class="score-log" id="score-log">${log.map((l) => `<div class="score-log-row">${esc(l)}</div>`).join('')}</div>
-      <div class="score-played">${played.map((c) => cardEl(c, { small: true, clickable: false, scoring: scoring.has(c.id), deckId: before.deckId })).join('')}</div>
-      <div class="score-counters">
+      <div class="score-played">${played.map((c) => cardEl(c, { small: true, clickable: false, noTip: true, scoring: scoring.has(c.id), deckId: before.deckId })).join('')}</div>
+      <div class="score-log sr-only" id="score-log" aria-live="polite">${log.map((l) => `<div class="score-log-row">${esc(l)}</div>`).join('')}</div>
+      <div class="score-counters sr-only">
         <div class="score-counter score-counter--chips"><span>${esc(t('score.chips'))}</span><b id="score-chips">${fmt(s.chips || 0)}</b></div>
         <div class="score-times">×</div>
         <div class="score-counter score-counter--mult"><span>${esc(t('score.mult'))}</span><b id="score-mult">${fmt(s.mult || 0)}</b></div>
         <div class="score-equals">=</div>
         <div class="score-counter score-counter--total"><span>${esc(t('score.total'))}</span><b id="score-total">${fmt(s.total || 0)}</b></div>
       </div>
+      <div id="score-pops" class="score-pops" aria-hidden="true"></div>
       <div class="score-stage-foot">
-        <span>${esc(result.valid ? t('score.order') : t('score.consumed'))}</span>
         <button type="button" class="btn btn--ghost" data-action="skip-score">${esc(t('score.skip'))}</button>
       </div>
     </div>
@@ -175,8 +215,7 @@ export function renderGame(state) {
   if (!run) return renderTitle(state)
   if (run.phase === 'playing') return renderPlaying(run, state)
   if (run.phase === 'shop') return renderShop(run, state)
-  if (run.phase === 'pack') {
-    return run.pack?.returnTo === 'shop' ? renderShop(run, state) : renderBlindSelect(run, state)
-  }
+  if (run.phase === 'cashout') return renderCashout(run, state)
+  if (run.phase === 'pack') return renderPackTable(run, state)
   return renderBlindSelect(run, state)
 }

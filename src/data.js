@@ -113,7 +113,6 @@ export const HANDS = [
 
 export const HAND_BY_ID = Object.fromEntries(HANDS.map((h) => [h.id, h]))
 export const REGULAR_HANDS = HANDS.filter((h) => !h.secret).map((h) => h.id)
-export const SECRET_HANDS = HANDS.filter((h) => h.secret).map((h) => h.id)
 
 // ---------------------------------------------------------------------------
 // Planet cards
@@ -134,7 +133,6 @@ export const PLANETS = {
 }
 
 export const STANDARD_PLANETS = Object.values(PLANETS).filter((p) => !p.secret).map((p) => p.id)
-export const SECRET_PLANETS = Object.values(PLANETS).filter((p) => p.secret).map((p) => p.id)
 
 // ---------------------------------------------------------------------------
 // Tarot cards
@@ -544,8 +542,6 @@ export const BOSSES = [
   { id: 'cerulean_bell', name: 'Cerulean Bell', icon: '🔔', minAnte: 8, mult: 2, showdown: true, desc: 'Forces 1 card to always be selected', c1: '#0ea5e9', c2: '#082f49' },
 ]
 export const BOSS_BY_ID = Object.fromEntries(BOSSES.map((b) => [b.id, b]))
-export const REGULAR_BOSS_IDS = BOSSES.filter((b) => !b.showdown).map((b) => b.id)
-export const SHOWDOWN_IDS = BOSSES.filter((b) => b.showdown).map((b) => b.id)
 
 // ---------------------------------------------------------------------------
 // Vouchers
@@ -579,7 +575,6 @@ export const VOUCHERS = {
   antimatter: { id: 'antimatter', name: 'Antimatter', icon: '⚛️', cost: 10, desc: '+1 Joker Slot', requires: 'blank' },
 }
 export const VOUCHER_IDS = Object.keys(VOUCHERS)
-export const BASE_VOUCHER_IDS = VOUCHER_IDS.filter((id) => !VOUCHERS[id].requires)
 
 // ---------------------------------------------------------------------------
 // Tags (earned by skipping Small / Big Blind)
@@ -672,14 +667,4 @@ export const PACK_SIZE_INFO = {
   mega: { name: 'Mega', cost: 8 },
 }
 export const PACK_TYPE_IDS = Object.keys(PACK_TYPES)
-export const CONSUMABLE_SELL = { tarot: 1, planet: 1, spectral: 2 }
 export const CONSUMABLE_COST = { tarot: 3, planet: 3, spectral: 4 }
-
-export const SPEEDS = [1, 2, 4]
-
-export const APP_CREDITS = {
-  creator: 'LocalThunk',
-  publisher: 'Playstack',
-  official: 'https://www.playbalatro.com/',
-  wiki: 'https://balatrowiki.org/',
-}

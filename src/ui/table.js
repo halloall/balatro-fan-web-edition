@@ -1,14 +1,14 @@
 // Balatro-style table screens: left HUD sidebar, Joker/consumable trays, fanned hand,
 // blind selection columns and the shop shelf.
 import {
-  JOKERS, EDITIONS, PACK_TYPES, PACK_SIZE_INFO, TAGS, VOUCHERS, TAROTS, PLANETS, SPECTRALS, HAND_BY_ID,
+  JOKERS, EDITIONS, PACK_TYPES, PACK_SIZE_INFO, TAGS, VOUCHERS, TAROTS, PLANETS, SPECTRALS, HAND_BY_ID, DECKS,
 } from '../data.js'
 import { ART } from '../art.js'
 import {
   getBlindInfo, previewHand, cardDebuffed, jokerSlots, consumableSlots, getHandSize,
   getHandsBase, getDiscardsBase, hasVoucher, offerPrice, currentRerollCost, voucherPrice,
 } from '../game/index.js'
-import { esc, fmt, money, artWrap, cardEl, jokerEl, consumableEl, blindArt } from './common.js'
+import { esc, fmt, money, artWrap, cardEl, jokerEl, consumableEl, blindArt, tagTip, tipBlock, tipPill, jokerPreviewState } from './common.js'
 import { t } from '../i18n.js'
 import { dataName, dataDesc } from '../i18n-data.js'
 
@@ -24,6 +24,17 @@ function rewardCoins(n) {
 function rewardLine(n) {
   const [before, after = ''] = t('hud.reward').split('{coins}')
   return `${esc(before)}${rewardCoins(n)}${esc(after)}`
+}
+
+// The Boss can be rerolled on the blind-select screen when Director's Cut or
+// Retcon is owned and the current Boss has a reroll left.
+function canRerollBoss(run) {
+  if (!run || run.phase !== 'blind-select') return false
+  const info = getBlindInfo(run, run.blindIndex)
+  const entry = run.anteBlinds?.[run.blindIndex]
+  if (!info || !entry || info.type !== 'boss' || entry.done || entry.skipped) return false
+  if (!(hasVoucher(run, 'director_cut') || hasVoucher(run, 'retcon'))) return false
+  return hasVoucher(run, 'retcon') || run.bossRerolled < 1
 }
 
 // The original counts Rounds across the whole run: Ante 3 starts at Round 7,
@@ -45,9 +56,11 @@ function hudSide(run, state, mode, hud = null) {
   const preview = mode === 'playing' && !hud ? previewHand(run) : null
   const hands = mode === 'playing' ? run.handsLeft : getHandsBase(run)
   const discards = mode === 'playing' ? run.discardsLeft : getDiscardsBase(run)
-  const roundScore = hud ? hud.roundScore : mode === 'playing' ? (run.roundScore || 0) : 0
+  const roundScore = hud ? hud.roundScore : (mode === 'playing' || mode === 'cashout') ? (run.roundScore || 0) : 0
   let top = ''
-  if (mode === 'playing' && blind) {
+  if (mode === 'cashout') {
+    top = ''
+  } else if (mode === 'playing' && blind) {
     const blindName = blind.type === 'boss' ? dataName('bosses', blind.bossId, blind.name) : blind.type === 'small' ? t('blind.small') : t('blind.big')
     const blindDesc = blind.type === 'boss' ? dataDesc('bosses', blind.bossId, blind.desc) : blind.desc
     top = `<div class="hud-blind">
@@ -63,7 +76,11 @@ function hudSide(run, state, mode, hud = null) {
       </div>
     </div>`
   } else if (mode === 'blind') {
-    top = `<div class="hud-choose">${esc(t('hud.chooseBlind'))}</div>`
+    const reroll = canRerollBoss(run)
+    top = `<div class="hud-choose-wrap">
+      <div class="hud-choose">${esc(t('hud.chooseBlind'))}</div>
+      ${reroll ? `<button type="button" class="reroll-boss-btn hud-reroll-boss" data-action="reroll-boss" ${run.money < 10 ? 'disabled' : ''}>${esc(t('hud.rerollBoss', { price: money(10) }))}</button>` : ''}
+    </div>`
   } else {
     top = `<div class="shop-sign"><div class="shop-sign-frame"><span>${esc(t('shop.sign'))}</span></div><small>${esc(t('shop.tagline'))}</small></div>`
   }
@@ -109,21 +126,24 @@ function hudSide(run, state, mode, hud = null) {
 // ---------------------------------------------------------------------------
 // Joker / consumable trays and the deck pile
 // ---------------------------------------------------------------------------
+function emptyTraySlots(count, cls) {
+  return Array.from({ length: Math.max(0, count) }, () => `<span class="tray-empty ${cls}" aria-hidden="true"></span>`).join('')
+}
+
 function trays(run) {
   const jSlots = jokerSlots(run)
   const cSlots = consumableSlots(run)
-  // Like the original, the cards sit directly on the paint swirl. Empty space is
-  // not drawn as dashed slots; only the count below each group shows the limit.
+  // Cards sit directly on the paint swirl, with faint outlines showing free slots.
   return `<section class="trays">
     <div class="tray tray--jokers" aria-label="${esc(t('common.jokersAria'))}">
       <div class="tray-slots">
-        ${run.jokers.map((j) => jokerEl(j, run, { compact: true })).join('')}
+        ${run.jokers.map((j) => jokerEl(j, run, { compact: true })).join('')}${emptyTraySlots(jSlots - run.jokers.length, 'tray-empty--joker')}
       </div>
       <div class="tray-count">${run.jokers.length}/${jSlots}</div>
     </div>
     <div class="tray tray--consumables" aria-label="${esc(t('common.consumablesAria'))}">
       <div class="tray-slots">
-        ${run.consumables.map((c) => consumableEl(c, { compact: true })).join('')}
+        ${run.consumables.map((c) => consumableEl(c, { compact: true })).join('')}${emptyTraySlots(cSlots - run.consumables.length, 'tray-empty--consumable')}
       </div>
       <div class="tray-count">${run.consumables.length}/${cSlots}</div>
     </div>
@@ -133,15 +153,38 @@ function trays(run) {
 function deckPile(run) {
   const total = Object.keys(run.cards).length
   const remaining = run.phase === 'playing' ? run.drawPile.length : total
-  return `<button type="button" class="deck-pile" data-action="open-deck" title="${esc(t('common.viewDeck'))}">
-    <span class="deck-pile-art">${artWrap(ART.deck(run.deckId), dataName('decks', run.deckId, 'Deck'), '🂠', 'deck-pile-img')}</span>
+  const deckName = dataName('decks', run.deckId, DECKS[run.deckId]?.name || 'Deck')
+  const tip = tipBlock({
+    title: deckName,
+    lines: [t('deckView.cards', { n: remaining })],
+    state: t('common.viewDeck'),
+    pills: [tipPill(t('type.deck'), 'deck')],
+    className: 'deck-tip',
+  })
+  return `<button type="button" class="deck-pile" data-action="open-deck" aria-label="${esc(deckName + ', ' + t('common.viewDeck'))}">
+    <span class="deck-pile-art">${artWrap(ART.deck(run.deckId), deckName, '🂠', 'deck-pile-img')}</span>
     <span class="deck-pile-count">${remaining}/${total}</span>
+    ${tip}
   </button>`
 }
 
-function tableShell(run, state, mode, mainHtml, hud = null) {
+// Boss tables use a themed paint swirl based on the Boss (The Eye is blue,
+// The Head purple, Verdant Leaf green, and so on) instead of one fixed colour.
+const BOSS_BG = {
+  eye: '4', fish: '4', water: '4', cerulean_bell: '4', needle: '4', tooth: '4', manacle: '4', pillar: '4', mark: '4',
+  head: '7', psychic: '7', amber_acorn: '7', violet_vessel: '7',
+  club: '8', goad: '8',
+  arm: '2', verdant_leaf: '2', serpent: '2', plant: '2',
+  ox: '3', house: '3', flint: '3', wheel: '3', window: '3',
+  wall: '6', crimson_heart: '6', hook: '6', mouth: '6',
+}
+
+export function tableShell(run, state, mode, mainHtml, hud = null) {
   const palette = Math.min(8, Math.max(1, Number(run.ante) || 1))
-  return `<div class="app-shell" data-ante="${palette}" data-mode="${mode}">
+  const boss = mode === 'playing' && run.blind?.type === 'boss'
+  const pack = run.phase === 'pack' && run.pack ? run.pack.type : ''
+  const bossBg = boss ? (BOSS_BG[run.blind.bossId] || '6') : ''
+  return `<div class="app-shell" data-ante="${palette}" data-mode="${mode}"${boss ? ` data-blind="boss" data-boss-bg="${bossBg}"` : ''}${pack ? ` data-pack="${esc(pack)}"` : ''}>
     <div class="bg-swirl" aria-hidden="true"></div>
     <div class="balatro-table">
       ${hudSide(run, state, mode, hud)}
@@ -159,11 +202,11 @@ function tableShell(run, state, mode, mainHtml, hud = null) {
 // ---------------------------------------------------------------------------
 function handFan(run) {
   const n = run.hand.length
-  // Desktop card width is 124px, stacked/mobile width is 86px. The overlaps keep every fan
+  // Desktop card width is 112px, stacked/mobile width is 86px. The overlaps keep every fan
   // inside the table and clear of the deck pile on the right.
-  const fanW = 124
-  const maxFan = 700
-  const naturalStep = fanW - (n <= 5 ? 12 : n === 6 ? 22 : 30)
+  const fanW = 112
+  const maxFan = 660
+  const naturalStep = fanW - (n <= 5 ? 10 : n === 6 ? 18 : 26)
   const desktopStep = n <= 1 ? 0 : Math.min(naturalStep, (maxFan - fanW) / (n - 1))
   const desktopOverlap = fanW - desktopStep
   const mobileStep = n <= 1 ? 0 : Math.min(76, Math.max(14, (322 - 86) / (n - 1)))
@@ -172,7 +215,7 @@ function handFan(run) {
     const card = run.cards[id]
     if (!card) return ''
     const rot = n > 1 ? ((i / (n - 1)) - 0.5) * 14 : 0
-    const lift = n > 1 ? Math.pow(Math.abs(i - (n - 1) / 2) / ((n - 1) / 2), 2) * 10 : 0
+    const lift = n > 1 ? Math.pow(Math.abs(i - (n - 1) / 2) / ((n - 1) / 2), 2) * 8 : 0
     const html = cardEl(card, {
       selected: run.selected.includes(id), forced: run.forcedCard === id, faceDown: card.faceDown,
       debuffed: cardDebuffed(run, card), deckId: run.deckId, clickable: true,
@@ -222,25 +265,22 @@ export function renderBlindSelect(run, state) {
     const isCurrent = i === current && !entry.done && !entry.skipped && run.phase === 'blind-select'
     const isDone = !!entry.done || !!entry.skipped
     const canSkip = isCurrent && info.type !== 'boss'
-    const canReroll = info.type === 'boss' && !isDone && run.phase === 'blind-select' && (hasVoucher(run, 'director_cut') || hasVoucher(run, 'retcon')) && (hasVoucher(run, 'retcon') || run.bossRerolled < 1)
     const tag = info.tagId ? TAGS[info.tagId] : null
     return `<article class="blind-col ${isCurrent ? 'is-current' : ''} ${isDone ? 'is-done' : ''}" style="--c1:${info.c1 || '#3f7fe0'};--c2:${info.c2 || '#1c3a8a'}">
       ${isCurrent
     ? `<button type="button" class="select-blind-btn" data-action="start-blind">${esc(t('hud.select'))}</button>`
-    : `<div class="upcoming-chip">${esc(entry.skipped ? t('hud.skipped') : entry.done ? t('hud.cleared') : t('hud.upcoming'))}</div>`}
+    : `<div class="blind-top-strip" aria-hidden="true"></div>`}
       <div class="blind-pill">${esc(info.name)}</div>
-      <div class="blind-token">${blindArt(info)}</div>
+      <div class="blind-token">${blindArt(info)}${entry.skipped ? `<span class="blind-stamp">${esc(t('hud.skipped'))}</span>` : ''}</div>
       ${info.type === 'boss' && info.desc ? `<p class="blind-col-desc">${esc(info.desc)}</p>` : ''}
       <div class="blind-req">${esc(t('hud.scoreAtLeast'))}<div class="blind-col-score">${chipDot()}${fmt(info.target)}</div></div>
       <div class="blind-reward">${rewardLine(info.reward)}</div>
       ${info.type === 'boss' && info.showdown ? `<div class="showdown-tag">${esc(t('hud.showdown'))}</div>` : ''}
       ${isCurrent && canSkip ? `<div class="blind-or">${esc(t('common.or'))}</div>
         <div class="skip-row">
-          ${tag ? `<span class="skip-tag-token" title="${esc(dataName('tags', info.tagId, tag.name) + ' — ' + dataDesc('tags', info.tagId, tag.desc))}"><img src="${esc(ART.tag(info.tagId))}" alt="${esc(dataName('tags', info.tagId, tag.name))}" loading="lazy" onerror="this.style.display='none'" /></span>` : ''}
+          ${tag ? `<span class="skip-tag-token" tabindex="0" aria-label="${esc(dataName('tags', info.tagId, tag.name) + ': ' + dataDesc('tags', info.tagId, tag.desc))}"><img src="${esc(ART.tag(info.tagId))}" alt="" loading="lazy" onerror="this.style.display='none'" />${tagTip(info.tagId)}</span>` : ''}
           <button type="button" class="skip-blind-btn" data-action="skip-blind">${esc(t('hud.skipBlind'))}</button>
-        </div>
-        ${tag ? `<div class="skip-tag-name">${esc(dataName('tags', info.tagId, tag.name))}</div>` : ''}` : ''}
-      ${canReroll ? `<button type="button" class="reroll-boss-btn" data-action="reroll-boss" ${run.money < 10 ? 'disabled' : ''}>${esc(t('hud.rerollBoss', { price: money(10) }))}</button>` : ''}
+        </div>` : ''}
     </article>`
   }).join('')
   return tableShell(run, state, 'blind', `<section class="blind-columns">${cols}</section>`)
@@ -249,8 +289,8 @@ export function renderBlindSelect(run, state) {
 // ---------------------------------------------------------------------------
 // Shop
 // ---------------------------------------------------------------------------
-function priceTag(action, index, price, disabled, title) {
-  return `<button type="button" class="price-tag" data-action="${action}" data-index="${index}" ${disabled ? 'disabled' : ''} title="${esc(title)}">${price === 0 ? esc(t('shop.free')) : money(price)}</button>`
+function priceTag(action, index, price, disabled, label) {
+  return `<button type="button" class="price-tag" data-action="${action}" data-index="${index}" ${disabled ? 'disabled' : ''} aria-label="${esc(label)}">${price === 0 ? esc(t('shop.free')) : money(price)}</button>`
 }
 
 function shopOffer(run, offer, index) {
@@ -267,12 +307,20 @@ function shopOffer(run, offer, index) {
     : offer.consumableKind === 'tarot' ? ART.tarot(offer.id)
       : offer.consumableKind === 'planet' ? ART.planet(offer.id) : ART.spectral(offer.id)
   const edition = isJoker && offer.edition && offer.edition !== 'base' ? EDITIONS[offer.edition] : null
+  const editionDesc = edition ? dataDesc('editions', offer.edition, edition.desc || '') : ''
+  const stateText = isJoker ? jokerPreviewState(run, offer.id, offer.edition || 'base') : ''
+  const pills = isJoker && def?.rarity
+    ? [tipPill(t('rarity.' + def.rarity), def.rarity), ...(edition ? [tipPill(dataName('editions', offer.edition, edition.name), 'edition')] : [])]
+    : [tipPill(t('type.' + (offer.consumableKind || 'tarot')), offer.consumableKind || 'tarot')]
   return `<article class="shelf-item ${isJoker ? 'shelf-item--joker' : 'shelf-item--consumable'} ${isJoker ? 'rarity-' + def.rarity : ''}" data-anim-key="offer:${index}:${esc(offer.id || offer.consumableKind || '')}">
     ${priceTag('buy-shop-card', index, price, run.money < price, t('common.buyTitle', { name, desc }))}
     <div class="shelf-item-art ${isJoker ? 'shelf-art--joker' : 'shelf-art--consumable'}">${artWrap(art, name, def?.icon || (isJoker ? '🃏' : '✦'), 'shelf-art')}</div>
     <div class="shelf-item-info">
-      <b>${esc(name)}</b>${edition ? `<span class="edition-note">${esc(dataName('editions', offer.edition, edition.name))}</span>` : ''}
+      <b>${esc(name)}</b>
+      ${editionDesc ? `<span class="edition-note">${esc(editionDesc)}</span>` : ''}
       <p>${esc(desc)}</p>
+      ${stateText ? `<small class="shelf-tip-state">${esc(stateText)}</small>` : ''}
+      <div class="shelf-tip-pills">${pills.join('')}</div>
     </div>
   </article>`
 }
@@ -287,7 +335,7 @@ function shopPackItem(run, offer, index) {
   return `<article class="shelf-item shelf-item--pack pack-offer--${offer.type}" data-anim-key="pack:${esc(offer.type)}:${esc(offer.size)}:${index}">
     ${priceTag('buy-pack', index, price, run.money < price, t('common.buyPackTitle', { name, picks: type.picks[offer.size], count: type.counts[offer.size] }))}
     <div class="shelf-item-art shelf-art--pack">${artWrap(ART.pack(offer.type, offer.size), name, type.icon || '📦', 'shelf-art')}</div>
-    <div class="shelf-item-info"><b>${esc(name)}</b><p>${esc(t('shop.choose', { picks: type.picks[offer.size], count: type.counts[offer.size] }))}</p></div>
+    <div class="shelf-item-info"><b>${esc(name)}</b><p>${esc(t('shop.choose', { picks: type.picks[offer.size], count: type.counts[offer.size] }))}</p><div class="shelf-tip-pills">${tipPill(t('pack.kicker', { size: '' }).trim(), 'pack')}</div></div>
   </article>`
 }
 
@@ -300,7 +348,7 @@ function shopVoucherItem(run, id, index) {
   return `<article class="shelf-item shelf-item--voucher" data-anim-key="voucher:${esc(id)}">
     ${priceTag('buy-voucher', index, price, run.money < price, t('common.buyTitle', { name, desc }))}
     <div class="shelf-item-art shelf-art--voucher">${artWrap(ART.voucher(v.id), name, v.icon || '🎟️', 'shelf-art')}</div>
-    <div class="shelf-item-info"><b>${esc(name)}</b><p>${esc(desc)}</p></div>
+    <div class="shelf-item-info"><b>${esc(name)}</b><p>${esc(desc)}</p><div class="shelf-tip-pills">${tipPill(t('type.voucher'), 'voucher')}</div></div>
   </article>`
 }
 

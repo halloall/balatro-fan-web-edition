@@ -1,14 +1,12 @@
 // End-of-round triggers and the cash-out summary.
-import {
-  PLANETS, SUITS, SUIT_IDS, RANKS, REGULAR_HANDS, JOKERS,
-} from '../data.js'
+import { PLANETS, SUIT_IDS, RANKS, REGULAR_HANDS } from '../data.js'
 import {
   newUid, cardShort, cardDebuffed, consumableSlots, getInterestCap, effectiveJokers,
   listedChance, pick, planetForHand,
 } from './core.js'
 import { prepareAnte, getBlindInfo } from './run.js'
 import { t } from '../i18n.js'
-import { dataName, dataDesc } from '../i18n-data.js'
+import { dataName } from '../i18n-data.js'
 
 function blindLabel(blind) {
   if (!blind) return ''

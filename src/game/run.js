@@ -1,12 +1,12 @@
 // Run creation, antes, blinds, draws, selection and sorting.
 import {
-  HANDS, REGULAR_HANDS, JOKERS, DECKS, TAGS, TAG_IDS, VOUCHERS, VOUCHER_IDS,
-  BOSSES, BOSS_BY_ID, REGULAR_BOSS_IDS, SHOWDOWN_IDS, SUIT_ORDER,
+  HANDS, DECKS, TAGS, TAG_IDS, VOUCHERS, VOUCHER_IDS,
+  BOSSES, BOSS_BY_ID, SUIT_ORDER,
 } from '../data.js'
 import {
-  randInt, pick, shuffle, makeCard, getCard, isFace, listedChance, countEffective,
-  getHandsBase, getDiscardsBase, getHandSize, baseChipsForAnte, newUid,
-  effectiveJokers, hasVoucher, mostPlayedHand,
+  pick, shuffle, makeCard, isFace, listedChance, countEffective,
+  getHandsBase, getDiscardsBase, getHandSize, baseChipsForAnte,
+  mostPlayedHand,
 } from './core.js'
 import { t } from '../i18n.js'
 import { dataName, dataDesc } from '../i18n-data.js'
@@ -100,7 +100,7 @@ export function rollBoss(run) {
   return pick(run, least).id
 }
 
-export function rollTag(run, exclude = []) {
+function rollTag(run, exclude = []) {
   const pool = TAG_IDS.filter((id) => TAGS[id].minAnte <= run.ante && !exclude.includes(id))
   if (!pool.length) return 'handy'
   return pick(run, pool)
@@ -296,11 +296,3 @@ export function startBlind(run) {
   return { ok: true, info }
 }
 
-// Pick the next available shop/round helper used by the UI sidebar.
-export function nextBlindForDisplay(run) {
-  if (!run) return null
-  if (run.phase === 'playing' && run.blind) return run.blind
-  if (run.phase === 'blind-select') return getBlindInfo(run, run.blindIndex)
-  if (run.phase === 'shop' || run.phase === 'pack') return getBlindInfo(run, Math.min(run.blindIndex, 2))
-  return getBlindInfo(run, Math.min(run.blindIndex, 2))
-}

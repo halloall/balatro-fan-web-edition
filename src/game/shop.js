@@ -1,16 +1,16 @@
 // Shop, vouchers, tags, skipping blinds, and booster packs.
 import {
   PACK_TYPES, PACK_SIZE_INFO, PACK_TYPE_IDS, TAROT_IDS, TAROTS, PLANETS, SPECTRALS, SPECTRAL_IDS,
-  ENHANCEMENTS, SEALS, RANKS, SUIT_IDS, JOKERS, JOKER_IDS, VOUCHERS, TAGS, BOSS_BY_ID,
+  ENHANCEMENTS, SEALS, RANKS, SUIT_IDS, JOKERS, VOUCHERS, TAGS, BOSS_BY_ID,
   REGULAR_HANDS, EDITION_COST, HAND_BY_ID,
 } from '../data.js'
 import {
   rand, pick, shuffle, weightedPick, discountedPrice, getShopCardSlots, rerollBaseCost,
   canAddJoker, consumableSlots, makeJoker, makeCard, newUid, availablePlanets,
   weightedRarity, randomJokerId, jokerEditionRoll, cardEditionRoll, editionFromTag,
-  mostPlayedHand, planetForHand, hasVoucher, countEffective, getHandSize,
+  mostPlayedHand, planetForHand, hasVoucher, getHandSize,
 } from './core.js'
-import { pickVoucherOffers, rollBoss, sortHand, getBlindInfo } from './run.js'
+import { pickVoucherOffers, rollBoss, sortHand } from './run.js'
 import { canUseConsumable, applyConsumableEffect } from './consumables.js'
 import { t } from '../i18n.js'
 import { dataName, dataDesc } from '../i18n-data.js'
@@ -188,7 +188,9 @@ export function buyShopCard(run, index) {
     ? dataName('jokers', offer.id, JOKERS[offer.id].name)
     : offer.consumableKind === 'tarot'
       ? dataName('tarots', offer.id, TAROTS[offer.id]?.name || offer.id)
-      : dataName('planets', offer.id, PLANETS[offer.id]?.name || offer.id)
+      : offer.consumableKind === 'spectral'
+        ? dataName('spectrals', offer.id, SPECTRALS[offer.id]?.name || offer.id)
+        : dataName('planets', offer.id, PLANETS[offer.id]?.name || offer.id)
   return { ok: true, message: t('msg.bought', { name: nm, price }), price }
 }
 

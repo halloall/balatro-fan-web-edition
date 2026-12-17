@@ -1,12 +1,13 @@
 import './style.css'
 import './theme.css'
 import { renderApp } from './ui.js'
-import { esc } from './ui/common.js'
+import { esc, fmt, money } from './ui/common.js'
 import { sound } from './sound.js'
+import { normalizeMusicVolume, normalizeSettings } from './settings.js'
 import { DECKS } from './data.js'
 import * as G from './game/index.js'
 import { isLang, setLang, t } from './i18n.js'
-import { dataName } from './i18n-data.js'
+import { dataName, dataDesc } from './i18n-data.js'
 import {
   normalizeMeta, cleanPlayerName, syncDiscoveries, exportProfile, parseProfile, downloadProfile,
 } from './profile.js'
@@ -41,6 +42,7 @@ const state = {
   run: null,
   modal: null,
   score: null,
+  bossIntro: null,
   toast: null,
   deckChoice: 'red',
   seedInput: '',
@@ -50,12 +52,13 @@ const state = {
   profileNameDraft: null,
   profileImportText: '',
   meta: normalizeMeta(loadJSON(META_KEY, null)),
-  settings: Object.assign({ sound: true, speed: 1 }, loadJSON(SETTINGS_KEY, {})),
+  settings: normalizeSettings(loadJSON(SETTINGS_KEY, {})),
   busy: false,
 }
 
 setLang(state.lang)
 sound.setEnabled(state.settings.sound)
+sound.setMusicVolume(state.settings.musicVolume)
 
 // ---------------------------------------------------------------------------
 // Rendering
@@ -81,8 +84,12 @@ function uiMetrics() {
   return { stacked: false, zoom, w: vw / zoom, h: vh / zoom, mode }
 }
 
+let lastMetricsKey = ''
 function applyUiMetrics() {
   const m = uiMetrics()
+  const key = `${m.stacked ? 1 : 0}:${m.zoom}:${m.w}:${m.h}:${m.mode}`
+  if (key === lastMetricsKey && state.ui) return m
+  lastMetricsKey = key
   const root = document.documentElement
   root.style.setProperty('--ui-zoom', String(Math.round(m.zoom * 10000) / 10000))
   root.style.setProperty('--stage-w', `${Math.round(m.w * 100) / 100}px`)
@@ -93,19 +100,77 @@ function applyUiMetrics() {
 }
 
 let lastOverlayKey = ''
+let lastPhase = null
+let bossIntroTimer = null
+
+function clearBossIntro() {
+  clearTimeout(bossIntroTimer)
+  bossIntroTimer = null
+  state.bossIntro = null
+}
+
+// Boss rounds announce their rule in the middle of the table for a moment.
+function showBossIntro(run) {
+  const blind = run?.blind
+  if (!blind || blind.type !== 'boss') return
+  const text = dataDesc('bosses', blind.bossId, blind.desc)
+  if (!text) return
+  state.bossIntro = text
+  state.toast = null
+  clearTimeout(toastTimer)
+  clearTimeout(bossIntroTimer)
+  const speed = Math.max(1, Number(state.settings?.speed) || 1)
+  bossIntroTimer = setTimeout(() => { state.bossIntro = null; bossIntroTimer = null; render() }, Math.round(2600 / speed))
+}
+
+// Slide the shop / cashout panel up and pop the sign when the phase changes to
+// them. Re-renders for purchases or rerolls do not replay the entrance.
+function animatePhaseEnter(prevPhase) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  const phase = state.screen === 'game' && state.run ? state.run.phase : ''
+  if (!prevPhase || prevPhase === phase) return
+  const speed = Math.max(1, Number(state.settings?.speed) || 1)
+  const dur = Math.max(120, Math.round(380 / speed))
+  const ease = 'cubic-bezier(.2,.8,.2,1)'
+  if (phase === 'shop' && prevPhase === 'cashout') {
+    app.querySelector('.shop-panel')?.animate(
+      [{ opacity: 0, translate: '0 70px' }, { opacity: 1, translate: '0 0' }],
+      { duration: dur, easing: ease },
+    )
+    app.querySelector('.shop-sign-frame')?.animate(
+      [{ scale: 0.86, opacity: 0.4 }, { scale: 1, opacity: 1 }],
+      { duration: Math.round(dur * 0.8), easing: 'cubic-bezier(.2,1.3,.4,1)' },
+    )
+  } else if (phase === 'cashout' && prevPhase === 'playing') {
+    app.querySelector('.cashout-panel')?.animate(
+      [{ opacity: 0, translate: '0 70px' }, { opacity: 1, translate: '0 0' }],
+      { duration: dur, easing: ease },
+    )
+  } else if (phase === 'pack' && prevPhase !== 'pack') {
+    app.querySelectorAll('.pack-option').forEach((el, i) => {
+      el.animate(
+        [{ opacity: 0, translate: '0 24px', scale: 0.9 }, { opacity: 1, translate: '0 0', scale: 1 }],
+        { duration: Math.round(dur * 0.9), delay: Math.min(i * 45, 220), easing: ease, fill: 'backwards' },
+      )
+    })
+  }
+}
 
 // FLIP card motion: the table re-renders as one HTML string, so measure the old
 // card positions first, then animate the new nodes from their old spots. Cards
 // that leave the hand fly back to the deck pile as short-lived ghosts.
+const MOTION_SELECTOR = '.tray [data-anim-key], .hand-fan [data-anim-key], .pack-hand [data-anim-key], .shelf-item[data-anim-key]'
+
 function captureCardMotion() {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null
   const rects = new Map()
   const ghosts = []
-  for (const el of app.querySelectorAll('[data-anim-key]')) {
+  for (const el of app.querySelectorAll(MOTION_SELECTOR)) {
     const key = el.dataset.animKey
     const r = el.getBoundingClientRect()
     rects.set(key, r)
-    if (el.closest('.hand-fan') || el.closest('.pack-hand')) {
-      ghosts.push({ key, rect: r, html: el.outerHTML })
+    if (el.closest('.hand-fan, .pack-hand')) {
+      ghosts.push({ key, rect: r, el })
     }
   }
   return { rects, ghosts }
@@ -113,13 +178,12 @@ function captureCardMotion() {
 
 function animateCardMotion(before) {
   if (!before) return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
   const zoom = state.ui?.zoom || 1
   const speed = Math.max(1, Number(state.settings?.speed) || 1)
   const duration = Math.max(90, Math.round(260 / speed))
   const ease = 'cubic-bezier(.2,.8,.2,1)'
   const deck = app.querySelector('.deck-pile')?.getBoundingClientRect()
-  const next = [...app.querySelectorAll('[data-anim-key]')]
+  const next = [...app.querySelectorAll(MOTION_SELECTOR)]
   const nextKeys = new Set(next.map((el) => el.dataset.animKey))
   let entering = 0
   for (const el of next) {
@@ -165,7 +229,7 @@ function animateCardMotion(before) {
     ghost.style.top = `${g.rect.top}px`
     ghost.style.width = `${g.rect.width}px`
     ghost.style.height = `${g.rect.height}px`
-    ghost.innerHTML = g.html
+    ghost.append(g.el)
     document.body.appendChild(ghost)
     // Ghosts live on document.body, outside the zoomed app, so use screen pixels.
     const dx = deck.left + deck.width / 2 - (g.rect.left + g.rect.width / 2)
@@ -182,26 +246,52 @@ function animateCardMotion(before) {
   }
 }
 
+// Pick the music loop for the current screen or run phase.
+function musicScene(current) {
+  if (current.screen !== 'game' || !current.run) return 'main'
+  const run = current.score?.before || current.run
+  if (run.phase === 'pack' && run.pack) {
+    if (run.pack.type === 'arcana' || run.pack.type === 'spectral') return 'arcana'
+    if (run.pack.type === 'celestial') return 'celestial'
+    return 'main'
+  }
+  if (run.phase === 'shop') return 'shop'
+  if (run.phase === 'playing' && run.blind?.type === 'boss') return 'boss'
+  return 'main'
+}
+
 function render() {
   if (renderQueued) return
   renderQueued = true
   requestAnimationFrame(() => {
     renderQueued = false
     applyUiMetrics()
+    sound.setMusic(musicScene(state))
     // Add anything seen in the current run, shop or pack to the Collection.
-    if (syncDiscoveries(state)) saveJSON(META_KEY, state.meta)
+    if (syncDiscoveries(state)) saveMeta()
     const motion = captureCardMotion()
     app.innerHTML = renderApp(state)
-    animateCardMotion(motion)
-    // When an overlay opens, move keyboard focus into it. The table behind it is
-    // inert, so Tab cannot reach background buttons while scoring or in a pack.
-    const packOpen = state.run?.phase === 'pack' && !!state.run.pack
-    const overlayKey = state.score ? 'score' : packOpen ? 'pack' : state.modal ? `modal:${state.modal.type}` : ''
-    if (overlayKey && overlayKey !== lastOverlayKey) {
+    if (motion) animateCardMotion(motion)
+    // While the scoring animation runs, keep treating the table as 'playing' so
+    // the first render after scoring can slide the cashout panel in.
+    const phase = state.screen === 'game' && state.run ? (state.score ? 'playing' : state.run.phase) : ''
+    if (lastPhase !== null) animatePhaseEnter(lastPhase)
+    lastPhase = phase
+    // Move keyboard focus into scoring, a pack, cashout, or a modal. Scoring and
+    // modals make the table inert. The pack is an inline region (the sidebar and
+    // trays stay usable), so refocus its next card button after each pack pick.
+    const packOpen = state.screen === 'game' && state.run?.phase === 'pack' && !!state.run.pack
+    const cashoutOpen = state.screen === 'game' && state.run?.phase === 'cashout' && !state.score && !state.modal
+    const overlayKey = state.score ? 'score' : state.modal ? `modal:${state.modal.type}` : packOpen ? 'pack' : cashoutOpen ? 'cashout' : ''
+    const activeInPack = !!document.activeElement?.closest?.('.pack-overlay')
+    const refocusPack = overlayKey === 'pack' && !activeInPack
+    if (overlayKey && (overlayKey !== lastOverlayKey || refocusPack)) {
       let target = null
       if (overlayKey === 'score') target = app.querySelector('[data-action="skip-score"]')
       else if (overlayKey === 'pack') {
-        target = app.querySelector('.pack-options [data-action="pack-take"]:not([disabled])') || app.querySelector('.pack-overlay [data-action="pack-close"]')
+        target = app.querySelector('.pack-options .pack-take-btn:not([disabled])') || app.querySelector('.pack-overlay .pack-skip')
+      } else if (overlayKey === 'cashout') {
+        target = app.querySelector('[data-action="cashout-next"]')
       } else if (overlayKey === 'modal:language') {
         target = app.querySelector('.language-choice.is-active') || app.querySelector('.language-choice')
       } else target = app.querySelector('.modal button:not([disabled]), .modal [data-action]:not([disabled])')
@@ -231,27 +321,38 @@ function toast(message, type = 'info', ms = 2600) {
   toastTimer = setTimeout(() => { state.toast = null; render() }, ms)
 }
 
+function saveInfoFor(run) {
+  return run ? {
+    ante: run.ante,
+    money: run.money,
+    deckName: dataName('decks', run.deckId, DECKS[run.deckId]?.name || 'Deck'),
+    phase: run.phase,
+  } : null
+}
+
 function refreshSaveInfo() {
   const save = loadJSON(SAVE_KEY, null)
-  if (save && save.run) {
-    state.saveInfo = {
-      ante: save.run.ante,
-      money: save.run.money,
-      deckName: dataName('decks', save.run.deckId, DECKS[save.run.deckId]?.name || 'Deck'),
-      phase: save.run.phase,
-    }
-  } else {
-    state.saveInfo = null
-  }
+  state.saveInfo = save && save.run ? saveInfoFor(save.run) : null
+}
+
+let lastSavedMeta = JSON.stringify(state.meta)
+function saveMeta() {
+  const metaJson = JSON.stringify(state.meta)
+  if (metaJson === lastSavedMeta) return
+  try { localStorage.setItem(META_KEY, metaJson) } catch {}
+  lastSavedMeta = metaJson
 }
 
 function persist() {
   const run = state.run
-  if (run && run.phase !== 'gameover') saveJSON(SAVE_KEY, { run, savedAt: Date.now() })
-  else { try { localStorage.removeItem(SAVE_KEY) } catch {} }
-  saveJSON(META_KEY, state.meta)
-  saveJSON(SETTINGS_KEY, state.settings)
-  refreshSaveInfo()
+  if (run && run.phase !== 'gameover') {
+    saveJSON(SAVE_KEY, { run, savedAt: Date.now() })
+    state.saveInfo = saveInfoFor(run)
+  } else {
+    try { localStorage.removeItem(SAVE_KEY) } catch {}
+    state.saveInfo = null
+  }
+  saveMeta()
 }
 
 function updateMeta() {
@@ -324,11 +425,12 @@ function applyProfileFromText(text) {
   state.lang = parsed.data.lang
   setLang(state.lang)
   sound.setEnabled(state.settings.sound)
+  sound.setMusicVolume(state.settings.musicVolume)
   state.profileNameDraft = null
   state.profileImportText = ''
   state.modal = null
   state.modalReturn = null
-  saveJSON(META_KEY, state.meta)
+  saveMeta()
   saveJSON(SETTINGS_KEY, state.settings)
   try { localStorage.setItem(LANG_KEY, state.lang) } catch {}
   refreshSaveInfo()
@@ -340,10 +442,17 @@ function applyProfileFromText(text) {
 function syncPhaseModal() {
   const run = state.run
   if (!run) return
-  if (run.phase === 'cashout') state.modal = { type: 'cashout', blocking: true }
-  else if (run.phase === 'victory') state.modal = { type: 'victory', blocking: true }
+  if (run.phase === 'victory') state.modal = { type: 'victory', blocking: true }
   else if (run.phase === 'gameover') state.modal = { type: 'gameover', blocking: true }
-  else if (state.modal && ['cashout', 'victory', 'gameover'].includes(state.modal.type)) state.modal = null
+  else if (state.modal && ['victory', 'gameover'].includes(state.modal.type)) state.modal = null
+}
+
+function applySort(mode) {
+  state.run.sortMode = mode
+  G.sortHand(state.run)
+  sound.play('click')
+  persist()
+  render()
 }
 
 function afterAction(res, opts = {}) {
@@ -366,6 +475,9 @@ function afterAction(res, opts = {}) {
 // Scoring animation
 // ---------------------------------------------------------------------------
 function cloneRun(run) {
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(run) } catch { /* fall back to JSON */ }
+  }
   return JSON.parse(JSON.stringify(run))
 }
 
@@ -376,6 +488,8 @@ function playHandAnimated() {
   const result = G.playHand(state.run)
   if (!result.ok) { toast(result.reason || t('msg.cannotPlayHand'), 'error'); sound.play('error'); return }
   state.modal = null
+  state.toast = null
+  clearTimeout(toastTimer)
   let scoringIds = []
   if (result.valid) {
     try { scoringIds = G.evaluateHand(before, result.playedIds || []).scoringIds || [] } catch { scoringIds = [] }
@@ -394,7 +508,7 @@ function playHandAnimated() {
 }
 
 function scoreStepDelay() {
-  return Math.max(18, 170 / (state.settings.speed || 1))
+  return Math.max(20, 170 / (state.settings.speed || 1))
 }
 
 function runScoreAnimation() {
@@ -432,14 +546,44 @@ function runScoreAnimation() {
     s.log.push(ev.text)
   } else if (ev.type === 'total') {
     s.total = ev.score
-    s.log.push(t('score.totalLine', { total: Math.round(ev.score).toLocaleString('en-US') }))
+    s.log.push(t('score.totalLine', { score: Math.round(ev.score).toLocaleString('en-US') }))
     sound.play('cashout')
   }
-  updateScoreDom()
+  updateScoreDom(ev.type, ev)
   setTimeout(runScoreAnimation, scoreStepDelay())
 }
 
-function updateScoreDom() {
+function pulseScoreEl(el) {
+  if (!el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  el.classList.remove('score-pop')
+  void el.offsetWidth
+  el.classList.add('score-pop')
+}
+
+function spawnScorePopup(ev) {
+  const host = document.getElementById('score-pops')
+  if (!host || !ev || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  let text = ''
+  let cls = ''
+  if (ev.type === 'chips') { text = `+${fmt(ev.amount)} ${t('score.chips')}`; cls = 'chips' }
+  else if (ev.type === 'mult') { text = `+${fmt(ev.amount)} ${t('score.mult')}`; cls = 'mult' }
+  else if (ev.type === 'xmult') { text = t('score.xMultGain', { label: '', x: ev.x }).trim(); cls = 'mult' }
+  else if (ev.type === 'money') { text = `+${money(ev.amount)}`; cls = 'money' }
+  else if (ev.type === 'total') { text = `+${fmt(ev.score)}`; cls = 'total' }
+  else if (ev.type === 'hand' && ev.blocked) { text = t('score.blocked'); cls = 'blocked' }
+  if (!text) return
+  const el = document.createElement('div')
+  el.className = `score-pop score-pop--${cls}`
+  el.textContent = text
+  const n = host.childElementCount
+  el.style.setProperty('--px', `${32 + ((n * 23) % 36)}%`)
+  el.style.setProperty('--py', `${16 + ((n * 17) % 48)}%`)
+  host.appendChild(el)
+  el.addEventListener('animationend', () => el.remove(), { once: true })
+  setTimeout(() => el.remove(), 1500)
+}
+
+function updateScoreDom(pulse, ev = null) {
   const s = state.score
   if (!s) return
   const chips = document.getElementById('score-chips')
@@ -456,7 +600,7 @@ function updateScoreDom() {
   const hudRound = document.getElementById('hud-roundscore')
   if (hudName && s.result) {
     hudName.closest('.hud-hand')?.classList.remove('is-empty')
-    hudName.innerHTML = `${esc(s.result.displayName || t('hud.handFallback'))}${s.result.level ? ` <small>${esc(t('common.lvlShort'))}${s.result.level}</small>` : ''}`
+    hudName.innerHTML = `${esc(s.result.displayName || t('hud.handFallback'))}${s.result.level ? ` <small>${esc(t('common.lvlShort', { n: s.result.level }))}</small>` : ''}`
   }
   if (hudChips) hudChips.textContent = Math.round(s.chips).toLocaleString('en-US')
   if (hudMult) hudMult.textContent = (Math.round(s.mult * 100) / 100).toLocaleString('en-US')
@@ -465,6 +609,11 @@ function updateScoreDom() {
     log.innerHTML = s.log.slice(-7).map((l) => `<div class="score-log-row">${esc(l)}</div>`).join('')
     log.scrollTop = log.scrollHeight
   }
+  if (pulse === 'chips') { pulseScoreEl(chips); pulseScoreEl(hudChips) }
+  else if (pulse === 'mult' || pulse === 'xmult') { pulseScoreEl(mult); pulseScoreEl(hudMult) }
+  else if (pulse === 'total') { pulseScoreEl(total); pulseScoreEl(hudRound?.parentElement) }
+  if (pulse && log?.lastElementChild) pulseScoreEl(log.lastElementChild)
+  if (pulse && ev) spawnScorePopup(ev)
 }
 
 function finishScoreAnimation() {
@@ -533,6 +682,7 @@ const actions = {
     state.screen = 'game'
     state.modal = null
     state.score = null
+    clearBossIntro()
     state.busy = false
     syncPhaseModal()
     render()
@@ -540,7 +690,7 @@ const actions = {
   },
   'start-blind'() {
     const res = G.startBlind(state.run)
-    if (res.ok) { sound.play('shuffle'); state.modal = null }
+    if (res.ok) { sound.play('shuffle'); state.modal = null; showBossIntro(state.run) }
     afterAction(res)
   },
   'skip-blind'() {
@@ -561,27 +711,9 @@ const actions = {
     persist()
     render()
   },
-  'sort-hand'() {
-    state.run.sortMode = state.run.sortMode === 'rank' ? 'suit' : 'rank'
-    G.sortHand(state.run)
-    sound.play('click')
-    persist()
-    render()
-  },
-  'sort-rank'() {
-    state.run.sortMode = 'rank'
-    G.sortHand(state.run)
-    sound.play('click')
-    persist()
-    render()
-  },
-  'sort-suit'() {
-    state.run.sortMode = 'suit'
-    G.sortHand(state.run)
-    sound.play('click')
-    persist()
-    render()
-  },
+  'sort-hand'() { applySort(state.run.sortMode === 'rank' ? 'suit' : 'rank') },
+  'sort-rank'() { applySort('rank') },
+  'sort-suit'() { applySort('suit') },
   'play-hand'() { playHandAnimated() },
   'discard-hand'() {
     if (state.busy) return
@@ -673,7 +805,7 @@ const actions = {
     const raw = state.profileNameDraft ?? document.getElementById('profile-name-input')?.value ?? state.meta.playerName
     state.meta.playerName = cleanPlayerName(raw)
     state.profileNameDraft = null
-    saveJSON(META_KEY, state.meta)
+    saveMeta()
     sound.play('click')
     render()
     toast(t('profile.nameSaved'), 'success')
@@ -720,6 +852,7 @@ const actions = {
     state.run = null
     state.modal = null
     state.score = null
+    clearBossIntro()
     state.busy = false
     state.screen = 'deck-select'
     try { localStorage.removeItem(SAVE_KEY) } catch {}
@@ -731,9 +864,9 @@ const actions = {
     state.run = null
     state.modal = null
     state.score = null
+    clearBossIntro()
     state.busy = false
     state.screen = 'title'
-    refreshSaveInfo()
     render()
   },
 }
@@ -744,10 +877,10 @@ function startRun(deckId, seed) {
   state.screen = 'game'
   state.modal = null
   state.score = null
+  clearBossIntro()
   state.busy = false
   state.meta.runs = (state.meta.runs || 0) + 1
   persist()
-  refreshSaveInfo()
   sound.play('shuffle')
   render()
   toast(t('common.started', { deck: dataName('decks', deckId, DECKS[deckId]?.name || 'Run'), seed: run.seed }), 'success')
@@ -776,6 +909,15 @@ document.addEventListener('input', (e) => {
   if (key === 'seed') state.seedInput = input.value
   else if (key === 'profile-name') state.profileNameDraft = input.value
   else if (key === 'profile-import-text') state.profileImportText = input.value
+  else if (key === 'music-volume') {
+    const pct = Number(input.value)
+    if (!Number.isFinite(pct)) return
+    state.settings.musicVolume = normalizeMusicVolume(pct / 100)
+    sound.setMusicVolume(state.settings.musicVolume)
+    const label = document.getElementById('music-volume-value')
+    if (label) label.textContent = `${Math.round(state.settings.musicVolume * 100)}%`
+    saveJSON(SETTINGS_KEY, state.settings)
+  }
 })
 
 document.addEventListener('change', (e) => {
@@ -795,6 +937,7 @@ document.addEventListener('change', (e) => {
 })
 
 document.addEventListener('keydown', (e) => {
+  sound.init()
   if (e.target.matches?.('[data-input="profile-name"]') && e.key === 'Enter') {
     e.preventDefault()
     actions['save-profile-name']()
@@ -827,4 +970,4 @@ refreshSaveInfo()
 render()
 
 // Debug hook for automated checks (harmless in production).
-window.__balatro = { state, G, render, actions }
+window.__balatro = { state, G, render, actions, sound }

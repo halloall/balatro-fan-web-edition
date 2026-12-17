@@ -1,15 +1,15 @@
 // Playing, discarding, and scoring hands.
-import { RANK_LABEL, SUITS, TAROT_IDS, TAROTS, JOKERS, HAND_BY_ID, PLANETS } from '../data.js'
+import { RANK_LABEL, TAROT_IDS, TAROTS, JOKERS, HAND_BY_ID, PLANETS } from '../data.js'
 import {
-  evaluateHand, getHandBase, effectiveJokers, cardDebuffed, isFace, cardShort,
+  evaluateHand, getHandBase, effectiveJokers, cardDebuffed, isFace, isStone, cardShort,
   cardIsSuit, listedChance, copyCard, destroyCard, jokerSlots, hasVoucher,
-  consumableSlots, newUid, planetForHand, pick, round2, mostPlayedHand, makeCard,
+  consumableSlots, newUid, pick, round2, mostPlayedHand, shuffle,
   getHandSize, rankChips, fmtX,
 } from './core.js'
 import { drawCards, sortHand, setForcedCard, chooseCrimsonDisable, selectedCards } from './run.js'
 import { finishRoundWin } from './cashout.js'
 import { t } from '../i18n.js'
-import { dataName, dataDesc } from '../i18n-data.js'
+import { dataName } from '../i18n-data.js'
 
 function handLabel(id, fallback = '') {
   return dataName('hands', id, fallback || HAND_BY_ID[id]?.name || '')
@@ -89,7 +89,7 @@ export function playHand(run) {
   const effAll = effectiveJokers(run)
   const activeEff = effAll.filter((e) => e.active)
   const smeared = activeEff.some((e) => e.defId === 'smeared_joker')
-  let scoringIds = valid ? ev.scoringIds.filter((id) => run.cards[id] && !cardDebuffed(run, run.cards[id])) : []
+  let scoringIds = valid ? ev.scoringIds.filter((id) => run.cards[id] && !cardDebuffed(run, run.cards[id], smeared)) : []
   const destroyedIds = new Set()
 
   let chips = 0
@@ -170,16 +170,16 @@ export function playHand(run) {
             case 'scary_face': if (face) pushChips(30, e.label, id); break
             case 'smiley_face': if (face) pushMult(5, e.label, id); break
             case 'even_steven':
-              if (!isStoneCard(card) && card.rank <= 10 && card.rank % 2 === 0) pushMult(4, e.label, id)
+              if (!isStone(card) && card.rank <= 10 && card.rank % 2 === 0) pushMult(4, e.label, id)
               break
             case 'odd_todd':
-              if (!isStoneCard(card) && (card.rank === 14 || (card.rank <= 9 && card.rank % 2 === 1))) pushChips(31, e.label, id)
+              if (!isStone(card) && (card.rank === 14 || (card.rank <= 9 && card.rank % 2 === 1))) pushChips(31, e.label, id)
               break
             case 'scholar':
-              if (!isStoneCard(card) && card.rank === 14) { pushChips(20, e.label, id); pushMult(4, e.label, id) }
+              if (!isStone(card) && card.rank === 14) { pushChips(20, e.label, id); pushMult(4, e.label, id) }
               break
             case 'fibonacci':
-              if (!isStoneCard(card) && [14, 2, 3, 5, 8].includes(card.rank)) pushMult(8, e.label, id)
+              if (!isStone(card) && [14, 2, 3, 5, 8].includes(card.rank)) pushMult(8, e.label, id)
               break
             case 'photograph': if (face && id === firstFaceId) pushX(2, e.label, id); break
             case 'business_card':
@@ -201,7 +201,7 @@ export function playHand(run) {
               note(t('msg.hikerGains', { joker: e.label, card: cardShort(card) }), '⛰️')
               break
             case 'wee_joker':
-              if (!e.isCopy && !isStoneCard(card) && card.rank === 2) {
+              if (!e.isCopy && !isStone(card) && card.rank === 2) {
                 st.weeChips = (st.weeChips || 0) + 8
                 note(t('msg.weeGains', { joker: e.label, chips: st.weeChips }), '🍼')
               }
@@ -235,7 +235,7 @@ export function playHand(run) {
     const mimeCount = activeEff.filter((e) => e.defId === 'mime').length
     for (const hid of run.hand) {
       const card = run.cards[hid]
-      if (!card || cardDebuffed(run, card)) continue
+      if (!card || cardDebuffed(run, card, smeared)) continue
       // Red Seal adds one trigger, then each Mime (including Blueprint/Brainstorm copies) adds one.
       const trig = 1 + (card.seal === 'red' ? 1 : 0) + mimeCount
       for (let ti = 0; ti < trig; ti++) {
@@ -435,7 +435,7 @@ export function playHand(run) {
 
   // Boss effects after the hand
   if (bossId === 'hook' && run.hand.length) {
-    const shuffled = shuffleLocal(run, run.hand)
+    const shuffled = shuffle(run, run.hand)
     const dropped = shuffled.slice(0, Math.min(2, shuffled.length))
     const names = dropped.map((id) => cardShort(run.cards[id]))
     run.hand = run.hand.filter((id) => !dropped.includes(id))
@@ -465,23 +465,6 @@ export function playHand(run) {
   return result
 }
 
-function isStoneCard(card) {
-  return card.enhancement === 'stone'
-}
-
-function shuffleLocal(run, arr) {
-  const a = [...arr]
-  for (let i = a.length - 1; i > 0; i--) {
-    // Use a tiny inline RNG step to avoid importing rand twice in hot paths.
-    const r = (run.rngState = (run.rngState + 0x6d2b79f5) >>> 0)
-    let t = Math.imul(r ^ (r >>> 15), 1 | r)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    const j = Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
-}
-
 // ---------------------------------------------------------------------------
 // Discard
 // ---------------------------------------------------------------------------
@@ -504,6 +487,7 @@ export function discardSelected(run) {
 
   const notes = []
   const eff = effectiveJokers(run).filter((e) => e.active)
+  const smeared = eff.some((e) => e.defId === 'smeared_joker')
 
   // Burnt Joker upgrades the first discarded hand each round.
   if (wasFirstDiscard) {
@@ -517,7 +501,7 @@ export function discardSelected(run) {
 
   // Purple Seals create Tarot cards if there is room. Debuffed cards lose seals.
   for (const card of cards) {
-    if (card.seal === 'purple' && !cardDebuffed(run, card) && consumableSlots(run) - run.consumables.length > 0) {
+    if (card.seal === 'purple' && !cardDebuffed(run, card, smeared) && consumableSlots(run) - run.consumables.length > 0) {
       const tid = pick(run, TAROT_IDS)
       run.consumables.push({ uid: newUid(run, 'c'), kind: 'tarot', id: tid })
       notes.push(t('msg.purpleSealCreated', { tarot: dataName('tarots', tid, TAROTS[tid]?.name || '') }))

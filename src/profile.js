@@ -1,14 +1,15 @@
 // Player profile, Collection discovery tracking, and profile export / import.
 import {
-  JOKERS, TAROTS, PLANETS, SPECTRALS, VOUCHERS, TAGS, DECKS, BOSSES,
+  JOKERS, PLANETS, BOSSES,
   DECK_IDS, JOKER_IDS, TAROT_IDS, SPECTRAL_IDS, VOUCHER_IDS, TAG_IDS, STANDARD_PLANETS,
 } from './data.js'
 import { isLang } from './i18n.js'
+import { normalizeMusicVolume } from './settings.js'
 
-export const DEFAULT_NAME = 'P1'
-export const PROFILE_FORMAT = 'balatro-fan-profile'
-export const PROFILE_VERSION = 1
-export const COLLECTION_KINDS = ['jokers', 'tarots', 'planets', 'spectrals', 'vouchers', 'tags', 'decks', 'bosses']
+const DEFAULT_NAME = 'P1'
+const PROFILE_FORMAT = 'balatro-fan-profile'
+const PROFILE_VERSION = 1
+const COLLECTION_KINDS = ['jokers', 'tarots', 'planets', 'spectrals', 'vouchers', 'tags', 'decks', 'bosses']
 
 const VALID_IDS = {
   jokers: new Set(JOKER_IDS),
@@ -139,7 +140,7 @@ export function exportProfile(state) {
     exportedAt: new Date().toISOString(),
     name: meta.playerName,
     meta,
-    settings: { sound: state.settings?.sound !== false, speed: Number(state.settings?.speed) || 1 },
+    settings: { sound: state.settings?.sound !== false, speed: Number(state.settings?.speed) || 1, musicVolume: normalizeMusicVolume(state.settings?.musicVolume) },
     language: isLang(state.lang) ? state.lang : 'en',
   }
   return JSON.stringify(payload, null, 2)
@@ -161,13 +162,13 @@ export function parseProfile(text) {
     ok: true,
     data: {
       meta,
-      settings: { sound: raw.settings?.sound !== false, speed },
+      settings: { sound: raw.settings?.sound !== false, speed, musicVolume: normalizeMusicVolume(raw.settings?.musicVolume) },
       lang: isLang(raw.language) ? raw.language : 'en',
     },
   }
 }
 
-export function profileFileBase(name) {
+function profileFileBase(name) {
   const slug = cleanPlayerName(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'player'
   return `balatro-fan-profile-${slug}`
 }

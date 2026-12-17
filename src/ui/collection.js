@@ -10,7 +10,7 @@ import { t } from '../i18n.js'
 import { dataName, dataDesc, dataBonus } from '../i18n-data.js'
 import { collectionTotals, seenIn } from '../profile.js'
 
-export const COLLECTION_TABS = [
+const COLLECTION_TABS = [
   { id: 'jokers', labelKey: 'cat.jokers', icon: '🃏', artClass: 'collection-art--joker' },
   { id: 'tarots', labelKey: 'cat.tarots', icon: '🎴', artClass: 'collection-art--card' },
   { id: 'planets', labelKey: 'cat.planets', icon: '🪐', artClass: 'collection-art--card' },

@@ -1,4 +1,4 @@
-import { renderTitle, renderDeckSelect, renderGame, renderScoreOverlay, renderPackOverlay, renderPlaying } from './ui/screens.js'
+import { renderTitle, renderDeckSelect, renderGame, renderScoreOverlay, renderPlaying } from './ui/screens.js'
 import { renderModal } from './ui/modals.js'
 import { renderCollection } from './ui/collection.js'
 import { esc } from './ui/common.js'
@@ -17,6 +17,7 @@ function tableMode(run) {
   if (run.phase === 'playing') return 'playing'
   if (run.phase === 'shop') return 'shop'
   if (run.phase === 'pack') return 'pack'
+  if (run.phase === 'cashout') return 'cashout'
   return 'blind'
 }
 
@@ -44,9 +45,8 @@ export function renderApp(state) {
     stage = renderPlaying(tableRun, { ...state, run: tableRun }, liveHud)
   } else stage = renderGame(state)
 
-  const packOpen = isGame && state.run.phase === 'pack' && !!state.run.pack
   let overlays = ''
-  if (packOpen) overlays += renderPackOverlay(state.run, state)
+  if (state.bossIntro) overlays += `<div class="boss-intro" role="status" aria-live="polite"><p>${esc(state.bossIntro)}</p></div>`
   if (state.score) overlays += renderScoreOverlay(state)
   if (state.modal) overlays += renderModal(state)
   overlays += renderToast(state.toast)
@@ -54,9 +54,10 @@ export function renderApp(state) {
   const frameClass = isGame ? 'zoom-frame zoom-frame--game' : 'zoom-frame zoom-frame--screen'
   const stageClass = isGame ? 'table-stage table-stage--game' : 'table-stage table-stage--screen'
   const modeAttr = isGame ? ` data-mode="${tableMode(state.run)}"` : ''
-  // While a pack, scoring view or modal is open the table behind it must not take
-  // pointer or keyboard input. `inert` removes it from focus order and clicks.
-  const tableInert = state.score || state.modal || packOpen ? ' inert aria-hidden="true"' : ''
+  // While scoring or a modal is open the table behind it must not take pointer
+  // or keyboard input. `inert` removes it from focus order and clicks. Packs now
+  // sit inside the table so the sidebar, trays and deck pile stay visible.
+  const tableInert = state.score || state.modal ? ' inert aria-hidden="true"' : ''
   return `<div class="${frameClass}">
     <div class="${stageClass}"${tableInert}>${stage}</div>
     ${overlays ? `<div class="overlay-stage"${modeAttr}>${overlays}</div>` : ''}

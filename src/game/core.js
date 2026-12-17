@@ -1,7 +1,7 @@
 // Core helpers: RNG, cards, jokers, pricing, hand evaluation.
 import {
-  RANKS, RANK_LABEL, SUITS, SUIT_ORDER, SUIT_IDS, ENHANCEMENTS, EDITION_COST,
-  HANDS, HAND_BY_ID, REGULAR_HANDS, PLANETS, TAROTS, SPECTRALS, JOKERS, JOKER_IDS,
+  RANKS, RANK_LABEL, SUITS, SUIT_ORDER, SUIT_IDS, EDITION_COST,
+  HANDS, HAND_BY_ID, REGULAR_HANDS, PLANETS, JOKERS, JOKER_IDS,
   JOKER_RARITY, VOUCHERS, DECKS, CONSUMABLE_COST, BOSS_BY_ID,
 } from '../data.js'
 import { t } from '../i18n.js'
@@ -19,10 +19,6 @@ export function rand(run) {
   let t = Math.imul(a ^ (a >>> 15), 1 | a)
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-}
-
-export function randInt(run, min, max) {
-  return Math.floor(rand(run) * (max - min + 1)) + min
 }
 
 export function pick(run, arr) {
@@ -75,10 +71,6 @@ export function makeCard(run, rank, suit, extras = {}) {
   return id
 }
 
-export function getCard(run, id) {
-  return run.cards[id]
-}
-
 export function isStone(card) {
   return !!card && card.enhancement === 'stone'
 }
@@ -99,12 +91,6 @@ export function cardShort(card) {
   if (!card) return t('card.unknown')
   if (isStone(card)) return t('card.stoneShort')
   return `${RANK_LABEL[card.rank]}${SUITS[card.suit]?.symbol || ''}`
-}
-
-export function cardName(card) {
-  if (!card) return t('card.unknown')
-  if (isStone(card)) return t('card.stone')
-  return t('card.of', { rank: RANK_LABEL[card.rank] || '', suit: t('suit.' + card.suit) })
 }
 
 export function copyCard(run, card) {
@@ -139,7 +125,7 @@ export function cardIsSuit(card, suit, smeared = false, wildDisabled = false) {
 // ---------------------------------------------------------------------------
 // Jokers
 // ---------------------------------------------------------------------------
-export function initJokerState(run, id) {
+function initJokerState(run, id) {
   switch (id) {
     case 'popcorn': return { pop: 20 }
     case 'egg': return { eggBonus: 0 }
@@ -224,7 +210,7 @@ export function effectiveJokers(run) {
   return out
 }
 
-export function hasEffective(run, defId, onlyActive = true) {
+function hasEffective(run, defId, onlyActive = true) {
   return effectiveJokers(run).some((e) => (!onlyActive || e.active) && e.defId === defId)
 }
 
@@ -330,7 +316,7 @@ export function getInterestCap(run) {
   return 5
 }
 
-export function priceMultiplier(run) {
+function priceMultiplier(run) {
   if (hasVoucher(run, 'liquidation')) return 0.5
   if (hasVoucher(run, 'clearance_sale')) return 0.75
   return 1
@@ -415,13 +401,14 @@ export function evaluateHand(run, ids) {
   const cards = ids.map((id) => run.cards[id]).filter(Boolean)
   const active = cards.filter((c) => !isStone(c))
   const stones = cards.filter((c) => isStone(c))
-  const smeared = hasEffective(run, 'smeared_joker')
-  const fourFingers = hasEffective(run, 'four_fingers')
-  const shortcut = hasEffective(run, 'shortcut')
+  const activeEff = effectiveJokers(run).filter((e) => e.active)
+  const smeared = activeEff.some((e) => e.defId === 'smeared_joker')
+  const fourFingers = activeEff.some((e) => e.defId === 'four_fingers')
+  const shortcut = activeEff.some((e) => e.defId === 'shortcut')
   // A debuffed card still counts toward the poker hand by its printed rank/suit,
   // but a debuffed Wild Card loses its Wild property and reverts to its base suit.
   // (Smeared/Shortcut/Four Fingers are handled here; card-level scoring debuffs are applied in playHand.)
-  const wildOff = new Set(active.filter((c) => c.enhancement === 'wild' && cardDebuffed(run, c)).map((c) => c.id))
+  const wildOff = new Set(active.filter((c) => c.enhancement === 'wild' && cardDebuffed(run, c, smeared)).map((c) => c.id))
   const suitIs = (c, suit) => cardIsSuit(c, suit, smeared, wildOff.has(c.id))
   const need = fourFingers ? 4 : 5
 
@@ -558,7 +545,7 @@ export function previewHand(run) {
   return { ...ev, ...base, chips, mult }
 }
 
-export function cardDebuffed(run, card) {
+export function cardDebuffed(run, card, smeared = null) {
   if (!card) return false
   const blind = run.blind
   if (!blind || blind.type !== 'boss') return false
@@ -569,7 +556,7 @@ export function cardDebuffed(run, card) {
   if (id === 'pillar') return run.antePlayed.includes(card.id)
   if (id === 'plant' && isFace(card)) return true
   if (isStone(card)) return false
-  const smeared = hasEffective(run, 'smeared_joker')
+  if (smeared == null) smeared = hasEffective(run, 'smeared_joker')
   if (id === 'club' && cardIsSuit(card, 'clubs', smeared)) return true
   if (id === 'goad' && cardIsSuit(card, 'spades', smeared)) return true
   if (id === 'window' && cardIsSuit(card, 'diamonds', smeared)) return true
@@ -608,10 +595,6 @@ export function baseChipsForAnte(ante) {
   if (ante <= 0) return 100
   if (ante < table.length) return table[ante]
   return table[table.length - 1] * Math.pow(1000, ante - 16)
-}
-
-export function deckList(run) {
-  return Object.values(run.cards)
 }
 
 export function weightedRarity(run) {
